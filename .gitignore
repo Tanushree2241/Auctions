@@ -53,3 +53,19 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# compiled programs
+auction
+auction.exe
+test_auction
+test_auction.exe
+*.o
+
+# files made by tests and pipelines
+*.tar
+*-results.txt
+
+# editor and system files
+.vscode/
+__pycache__/
+.DS_Store

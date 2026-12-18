@@ -1,0 +1,7 @@
+# keep Linux line endings for scripts and data, also when the repo is edited on Windows
+*.sh  text eol=lf
+*.c   text eol=lf
+*.csv text eol=lf
+*.py  text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf

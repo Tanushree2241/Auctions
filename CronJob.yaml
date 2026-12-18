@@ -1,0 +1,51 @@
+# CronJob.yaml - plays an auction automatically every 10 minutes.
+# The idea: an "auction of the day" result that is produced on a schedule,
+# without anybody starting it by hand.
+# Run:   kubectl apply -f CronJob.yaml
+# Check: kubectl get cronjob auction-cron
+#        kubectl get jobs      (a new auction-cron-... Job every 10 minutes)
+# Stop:  kubectl delete -f CronJob.yaml
+
+apiVersion: batch/v1
+# a CronJob creates a new Job every time its schedule says so
+kind: CronJob
+metadata:
+  name: auction-cron
+  labels:
+    app: auction
+spec:
+  # the schedule in cron format: minute hour day-of-month month day-of-week
+  # ┌───────── minute        (0-59)
+  # │ ┌─────── hour          (0-23)
+  # │ │ ┌───── day of month  (1-31)
+  # │ │ │ ┌─── month         (1-12)
+  # │ │ │ │ ┌─ day of week   (0-6, Sunday = 0)
+  # │ │ │ │ │
+  # */10 * * * *   every 10 minutes
+  # 0 9 * * *      every day at 9:00
+  schedule: "*/10 * * * *"
+  # keep the last 3 successful Jobs and the last failed one so their logs can
+  # be read, older ones are deleted automatically
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  # the Job that is created each time
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+          containers:
+          - name: auction
+            image: auction:1.0
+            imagePullPolicy: IfNotPresent
+            # seed 2026, SDO Warriors passes on every player
+            # Expected last line: WINNER 2 England Royals
+            args: ["2026", "P/P/P/P/P/P/P/P/P/P/P/P/P/P/P"]
+            resources:
+              limits:
+                memory: "64Mi"
+                cpu: "250m"

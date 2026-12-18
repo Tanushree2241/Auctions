@@ -1,0 +1,42 @@
+# Job.yaml - plays one whole auction in ONE pod. This Job is supposed to PASS.
+
+# Run:   kubectl apply -f Job.yaml
+# Check: kubectl logs job/auction-job
+
+# A Job is defined in the "batch" group of the Kubernetes API, version 1
+apiVersion: batch/v1
+# A Job starts a pod, lets the program finish, and then stops
+kind: Job
+metadata:
+  name: auction-job
+  labels:
+    app: auction
+spec:
+  # 0 = do not try again after a failure, so a broken Job shows "Failed" at once
+  backoffLimit: 0
+  template:
+    spec:
+      # when the program ends, the pod is finished (a Job may not use "Always")
+      restartPolicy: Never
+      securityContext:
+        # do not start at all if the container would run as root
+        runAsNonRoot: true
+        # user 65534 ("nobody"), the same user as in the Dockerfile
+        runAsUser: 65534
+      containers:
+      - name: auction
+        # the image built with docker build -t auction:1.0 .
+        image: auction:1.0
+        imagePullPolicy: IfNotPresent
+        # the arguments for /auction: seed 7, and SDO Warriors passes on every player
+        # (15 x P), so the two computer teams play the whole auction.
+        # Expected last line: WINNER 2 England Royals
+        args: ["7", "P/P/P/P/P/P/P/P/P/P/P/P/P/P/P"]
+        # how much of the computer the container may use
+        resources:
+          limits:
+            memory: "64Mi"     
+            cpu: "250m"         
+          requests:
+            memory: "16Mi"
+            cpu: "50m"

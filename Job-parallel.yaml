@@ -1,0 +1,43 @@
+# Job-parallel.yaml - plays the same auction in THREE pods at the same time.
+#
+# completions: 3  the Job is done when 3 pods have finished successfully
+# parallelism: 3  up to 3 pods may run at the same time
+#
+# All three pods get the same seed and the same moves, so all three must print
+# exactly the same result. That checks the game gives the same answer wherever
+# Kubernetes decides to run it.
+#
+# Run:   kubectl apply -f Job-parallel.yaml
+# Check: kubectl get pods -l job-name=auction-parallel-job      (3 pods)
+#        kubectl logs -l job-name=auction-parallel-job --tail=1  (3 winners)
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: auction-parallel-job
+  labels:
+    app: auction
+spec:
+  completions: 3
+  parallelism: 3
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+      - name: auction
+        image: auction:1.0
+        imagePullPolicy: IfNotPresent
+        # seed 2026, SDO Warriors passes on every player
+        # Expected last line in every pod: WINNER 2 England Royals
+        args: ["2026", "P/P/P/P/P/P/P/P/P/P/P/P/P/P/P"]
+        resources:
+          limits:
+            memory: "64Mi"
+            cpu: "250m"
+          requests:
+            memory: "16Mi"
+            cpu: "50m"

@@ -1,0 +1,36 @@
+# Job-bad.yaml - this Job is supposed to FAIL.
+
+# SDO Warriors bids 0.5 million, but the first player's base price is 2 million.
+# auction.c refuses the bid and ends with exit code 2. Kubernetes sees the
+# non-zero exit code and marks the Job as Failed. This shows that an error
+# inside the container is noticed by Kubernetes.
+
+# Run:   kubectl apply -f Job-bad.yaml
+# Check: kubectl get jobs        (auction-bad-job shows Failed)
+#        kubectl logs job/auction-bad-job
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: auction-bad-job
+  labels:
+    app: auction
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+      - name: auction
+        image: auction:1.0
+        imagePullPolicy: IfNotPresent
+        # seed 7, and a bid of 0.5 million that is too low
+        # Expected: "Error: the bid must be at least 2.00 million", exit code 2
+        args: ["7", "0.5"]
+        resources:
+          limits:
+            memory: "64Mi"
+            cpu: "250m"

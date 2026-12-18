@@ -1,0 +1,14 @@
+# files Docker does not need for the build
+.git
+.github
+screenshots
+auction
+auction.exe
+test_auction
+test_auction.exe
+auction_test
+auction_test.exe
+*.tar
+*-results.txt
+__pycache__
+.vscode

@@ -1,0 +1,64 @@
+# ci-website.yml - the second pipeline: tests the website of AUCTION 2026
+# ci.yml tests the program, the image and Kubernetes. This one starts the real
+# website (server.py, which runs the C program in Docker) and tests it like a browser would.
+# It shows up as its own pipeline, "CI Website", in the Actions tab. 
+
+name: CI Website
+
+on:
+  push:
+    branches: [main, broken]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  website-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # server.py runs "docker run auction:1.0", so the image must exist on this machine
+      - name: Build the image
+        run: docker build -t auction:1.0 .
+
+      - name: Start the website
+        run: |
+          # & = run in the background, so the next steps can talk to it
+          python3 server.py > server-log.txt 2>&1 &
+          # wait for the server, not the clock: try up to 15 times (Week 8 tutorial)
+          ready=false
+          for attempt in $(seq 1 15); do
+            if curl --fail --silent http://localhost:8000/health > /dev/null; then
+              ready=true
+              break
+            fi
+            echo "waiting for the website, attempt $attempt"
+            sleep 1
+          done
+          test "$ready" = "true"
+
+      - name: Run test-web.sh
+        run: |
+          set -o pipefail
+          sh test-web.sh | tee test-web-results.txt
+
+      - name: Run test_auction.c with the website
+        run: |
+          set -o pipefail
+          gcc -Wall -Wextra -o test_auction test_auction.c
+          ./test_auction | tee -a test-web-results.txt
+
+      - name: Website diagnostics
+        if: failure()
+        run: |
+          cat server-log.txt || true
+          docker ps -a || true
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: website-test-results
+          path: |
+            test-web-results.txt
+            server-log.txt

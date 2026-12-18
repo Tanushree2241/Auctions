@@ -1,0 +1,209 @@
+# ci.yml - the main pipeline of AUCTION 2026
+# Five jobs, each one only starts when the job before it passed (needs:):
+#   1. lint             checks the Dockerfile for mistakes without running it
+#   2. unit-tests       compiles the C code on the runner and runs test_auction.c
+#   3. build-and-test   builds the Docker image and runs test.sh against it
+#   4. kubernetes-test  starts a real Kubernetes cluster (k3s) and runs all four YAML files
+#   5. publish          only on main: pushes the image to GitHub Packages (continuous delivery)
+# Continuous integration = jobs 1 to 4 (is the code safe to merge?)
+# Continuous delivery    = job 5 (the tested image is ready for anyone to download)
+
+name: CI
+
+on:
+  # every push to main, and to a test branch called broken (to try failing on purpose)
+  push:
+    branches: [main, broken]
+  # every pull request
+  pull_request:
+  # a Run workflow button in the Actions tab
+  workflow_dispatch:
+
+jobs:
+
+  #  1. lint 
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      # download the repository onto the fresh Ubuntu machine
+      - uses: actions/checkout@v4
+
+      # hadolint reads the Dockerfile and points out bad practices.
+      # Only real errors stop the pipeline, warnings are just shown.
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: error
+
+  #  2. unit-tests 
+  unit-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile auction.c
+        run: gcc -Wall -Wextra -o auction auction.c
+
+      - name: Run one game (functional test)
+        run: |
+          output=$(./auction 7 "P/P/P/P/P/P/P/P/P/P/P/P/P/P/P")
+          echo "$output" | tail -4
+          echo "$output" | grep -qx "WINNER 2 England Royals"
+
+      # smoke, sanity, regression, unit, acceptance, UI, validation, security, performance, stress.
+      - name: Run test_auction.c
+        run: |
+          gcc -Wall -Wextra -o test_auction test_auction.c
+          ./test_auction
+
+  #  3. build-and-test 
+  build-and-test:
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # the unit tests also run inside this build 
+      - name: Build the Docker image
+        run: docker build -t auction:1.0 .
+
+      - name: Run test.sh against the image
+        run: |
+          # keep the exit code of test.sh, even though its output goes through tee
+          set -o pipefail
+          sh test.sh auction:1.0 | tee test-results.txt
+
+      # now the image exists, so the integration test (program = container) runs too
+      - name: Run test_auction.c with the image
+        run: |
+          gcc -Wall -Wextra -o test_auction test_auction.c
+          ./test_auction | tee -a test-results.txt
+
+      # every job runs on its own machine, so the image goes to the next job as a file
+      - name: Save the image
+        run: docker save auction:1.0 -o auction-image.tar
+
+      - name: Upload test results and image
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            test-results.txt
+            auction-image.tar
+
+  # 4. kubernetes-test 
+  kubernetes-test:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    env:
+      # where k3s writes the settings kubectl needs to find the cluster
+      KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-output
+
+      # k3s is a small, official Kubernetes. It runs straight on the runner, no minikube.
+      - name: Start Kubernetes (k3s)
+        run: |
+          curl -sfL https://get.k3s.io | K3S_KUBECONFIG_MODE="644" sh -
+          # wait for the server, not the clock: try up to 60 times
+          for i in $(seq 1 60); do
+            kubectl get nodes 2>/dev/null | grep -q " Ready" && break
+            sleep 2
+          done
+          kubectl wait --for=condition=Ready node --all --timeout=120s
+          # Jobs need the default service account, it appears a few seconds after the node
+          for i in $(seq 1 30); do
+            kubectl get serviceaccount default > /dev/null 2>&1 && break
+            sleep 2
+          done
+          kubectl get nodes
+
+      # k3s keeps its own image storage, so the image is copied into it
+      - name: Load the image into k3s
+        run: |
+          docker load -i auction-image.tar
+          docker save auction:1.0 | sudo k3s ctr images import -
+
+      - name: Job.yaml must complete with the right winner
+        run: |
+          kubectl apply -f Job.yaml
+          kubectl wait --for=condition=complete job/auction-job --timeout=120s
+          logs=$(kubectl logs job/auction-job)
+          echo "$logs" | tail -4
+          echo "$logs" | grep -qx "WINNER 2 England Royals"
+
+      - name: Job-bad.yaml must fail (a bid below the base price)
+        run: |
+          kubectl apply -f Job-bad.yaml
+          kubectl wait --for=condition=failed job/auction-bad-job --timeout=120s
+          kubectl logs job/auction-bad-job || true
+
+      - name: Job-parallel.yaml must run 3 pods with the same winner
+        run: |
+          kubectl apply -f Job-parallel.yaml
+          kubectl wait --for=condition=complete job/auction-parallel-job --timeout=180s
+          pods=$(kubectl get pods -l job-name=auction-parallel-job --no-headers | wc -l)
+          echo "pods: $pods"
+          test "$pods" -eq 3
+          logs=$(kubectl logs -l job-name=auction-parallel-job --tail=1)
+          echo "$logs"
+          winners=$(echo "$logs" | grep -c "WINNER 2 England Royals")
+          echo "pods with the expected winner: $winners"
+          test "$winners" -eq 3
+
+      - name: CronJob.yaml must be created and work when started by hand
+        run: |
+          kubectl apply -f CronJob.yaml
+          kubectl get cronjob auction-cron
+          kubectl create job auction-cron-test --from=cronjob/auction-cron
+          kubectl wait --for=condition=complete job/auction-cron-test --timeout=120s
+          kubectl logs job/auction-cron-test | tail -1
+
+      - name: Kubernetes diagnostics
+        if: failure()
+        run: |
+          kubectl get jobs,pods -o wide || true
+          kubectl describe jobs -l app=auction || true
+          kubectl describe pods -l app=auction || true
+
+      - name: Everything that was created
+        if: always()
+        run: kubectl get all -l app=auction || true
+
+  #  5. publish 
+  publish:
+    needs: [build-and-test, kubernetes-test]
+    # only from main, never from the broken branch or a pull request
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # log in to GitHub's container registry with the token GitHub makes for every run
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # build again and push. Three tags for the same image:
+      #   1.0      the fixed version     latest   always the newest
+      #   <sha>    the exact commit, so every image can be traced back to its code
+      # (image names on ghcr.io must be lowercase)
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ghcr.io/tanushree2241/auction:1.0
+            ghcr.io/tanushree2241/auction:latest
+            ghcr.io/tanushree2241/auction:${{ github.sha }}

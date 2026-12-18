@@ -1,12 +1,12 @@
 id,name,country,role,batting_style,bowling_style,batting,bowling,fielding,base_price
-1,Rishabh Pant,India,WK,Left-hand bat,None,88,10,86,2.00
-2,Jos Buttler,England,WK,Right-hand bat,None,87,10,84,2.00
+1,Jos Buttler,England,WK,Right-hand bat,None,87,10,84,2.00
+2,Mohammad Rizwan,Pakistan,WK,Right-hand bat,None,85,10,82,1.50
 3,Virat Kohli,India,BAT,Right-hand bat,Right-arm medium,94,25,88,2.00
 4,Travis Head,Australia,BAT,Left-hand bat,Right-arm off-spin,89,35,80,2.00
 5,Kane Williamson,New Zealand,BAT,Right-hand bat,Right-arm off-spin,86,30,85,1.50
 6,Rashid Khan,Afghanistan,AR,Right-hand bat,Right-arm leg-spin,62,95,84,2.00
-7,Hardik Pandya,India,AR,Right-hand bat,Right-arm fast-medium,82,80,83,2.00
-8,Rachin Ravindra,New Zealand,AR,Left-hand bat,Left-arm orthodox spin,80,72,82,1.00
+7,Marco Jansen,South Africa,AR,Left-hand bat,Left-arm fast,72,85,80,1.50
+8,Jason Holder,West Indies,AR,Right-hand bat,Right-arm fast-medium,74,80,82,1.00
 9,Jasprit Bumrah,India,BOWL,Right-hand bat,Right-arm fast,15,96,78,2.00
 10,Pat Cummins,Australia,BOWL,Right-hand bat,Right-arm fast,40,90,80,2.00
-11,Trent Boult,New Zealand,BOWL,Right-hand bat,Left-arm fast,20,87,79,1.50
+11,Wanindu Hasaranga,Sri Lanka,BOWL,Right-hand bat,Right-arm leg-spin,40,88,80,1.50
